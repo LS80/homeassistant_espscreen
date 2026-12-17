@@ -33,23 +33,23 @@ class ScreenFiles(unittest.TestCase):
         body, name = self.firmware.files('kitchen.yaml')
         files = unpacked(body)
         self.assertEqual(name, 'kitchen.zip')
-        self.assertEqual(sorted(files), ['kitchen/kitchen.local.yaml', 'kitchen/kitchen.yaml', 'kitchen/secrets.yaml'])
+        self.assertEqual(sorted(files), ['kitchen/kitchen.yaml', 'kitchen/secrets.yaml', 'kitchen/tessera/kitchen.local.yaml'])
         # The YAML as the app keeps it, with its keys, and the override it includes.
         self.assertEqual(files['kitchen/kitchen.yaml'], (self.root / 'kitchen.yaml').read_text())
-        self.assertIn('local_overrides: !include kitchen.local.yaml', files['kitchen/kitchen.yaml'])
-        self.assertEqual(files['kitchen/kitchen.local.yaml'], '{}\n')
+        self.assertIn('local_overrides: !include tessera/kitchen.local.yaml', files['kitchen/kitchen.yaml'])
+        self.assertEqual(files['kitchen/tessera/kitchen.local.yaml'], '{}\n')
         self.assertEqual(yaml.safe_load(files['kitchen/secrets.yaml']), {'wifi_ssid': 'Home', 'wifi_password': 'pass word'})
 
     def test_only_the_secrets_the_screen_uses_leave_the_shared_file(self):
         self.firmware.create(PROFILE)
         secrets = self.root / 'secrets.yaml'
         secrets.write_text(secrets.read_text() + 'garage_code: "1234"\nmqtt_password: other\n')
-        (self.root / 'kitchen.local.yaml').write_text('mqtt:\n  password: !secret mqtt_password\n')
+        (self.root / 'tessera' / 'kitchen.local.yaml').write_text('mqtt:\n  password: !secret mqtt_password\n')
         files = unpacked(self.firmware.files('kitchen.yaml')[0])
         self.assertEqual(yaml.safe_load(files['kitchen/secrets.yaml']),
                          {'wifi_ssid': 'Home', 'wifi_password': 'pass word', 'mqtt_password': 'other'})
         self.assertNotIn('garage_code', files['kitchen/secrets.yaml'])
-        self.assertIn('!secret mqtt_password', files['kitchen/kitchen.local.yaml'])
+        self.assertIn('!secret mqtt_password', files['kitchen/tessera/kitchen.local.yaml'])
 
     def test_a_profile_outside_the_folder_is_refused(self):
         self.firmware.create(PROFILE)
@@ -61,7 +61,7 @@ class ScreenFiles(unittest.TestCase):
         self.root.mkdir(parents=True)
         (self.root / 'hall.yaml').write_text('esphome:\n  name: hall\nwifi:\n  ssid: !secret wifi_ssid\n')
         files = unpacked(self.firmware.files('hall.yaml')[0])
-        self.assertEqual(files['hall/hall.local.yaml'], '{}\n')
+        self.assertEqual(files['hall/tessera/hall.local.yaml'], '{}\n')
         self.assertEqual(files['hall/secrets.yaml'], '{}\n')
 
 

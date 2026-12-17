@@ -5508,7 +5508,7 @@
       "full": "This screen has no more room.",
       "in_use": "{icon} is on {n} tile of this screen. It shows its automatic icon after the next build. | {icon} is on {n} tiles of this screen. They show their automatic icon after the next build.",
       "remove": "Remove",
-      "own_yaml": "This screen is built from its own YAML. Save this as {file} next to it, add the line below under packages:, and build it there.",
+      "own_yaml": "This screen is built from its own YAML. Save this as {file} beside its YAML, add the line below under packages:, and build it there.",
       "loading": "Loading the icons…",
       "card_title": "Icons",
       "card_hint": "Add up to {room} icons to the ones this screen carries.",

@@ -68,7 +68,7 @@ ESPHome merges the files in this order: the core, then the board file's own pack
 then the board file, then the entry, then a screen's own YAML and its override file. For a value set in more than one
 place, the later one wins:
 
-1. a screen's own YAML and its Override YAML (`<name>.local.yaml`, docs/EASY_SETUP.md);
+1. a screen's own YAML and its Override YAML (`tessera/<name>.local.yaml`, docs/EASY_SETUP.md);
 2. the board file;
 3. the board file's packages, a later one over an earlier one (a feature over the look, `backlight-always-on.yaml` over
    `backlight.yaml`);

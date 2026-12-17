@@ -98,14 +98,22 @@ component's `__init__.py` reads its `PLUGIN_API` from `plugin_api.h` when the fi
 
 ## A plugin on a screen
 
-- `<name>.plugins.yaml` beside the screen's YAML holds its plugins; only the app writes it. The screen's YAML attaches it
-  once under `packages:` as `tessera_plugins: !include <name>.plugins.yaml`, the way Override YAML attaches
-  `<name>.local.yaml`, and with the same rules (`_ensure_include`: the file first, then the line; another include under
-  that key is refused).
+- `tessera/<name>.plugins.yaml` in the `tessera` subfolder of the ESPHome folder, beside the screen's YAML, holds its
+  plugins; only the app writes it. The subfolder, not the top of the folder: ESPHome Device Builder lists every YAML at
+  the top of the config folder as a device of its own. The screen's YAML attaches the file once under `packages:` as
+  `tessera_plugins: !include tessera/<name>.plugins.yaml`, the way Override YAML attaches `tessera/<name>.local.yaml`,
+  and with the same rules (`_ensure_include`: the file first, then the line; another include under that key is refused).
+- Older screens had both files at the top of the ESPHome folder. At startup the app moves each one into `tessera/`
+  (`Firmware._migrate_sidecars`): it writes the new file with its relative includes counted from there (`../x` becomes
+  `../../x`), then updates the include in every YAML at the top of the folder that names it (a YAML of the user's own
+  too, whatever its name), then removes the old file, and puts things back when a step fails. A file whose name is
+  already taken in `tessera/`, a symbolic link, or one a YAML names in a form the app cannot rewrite stays where it is,
+  and the app keeps reading and writing it there for as long as the screen's YAML includes it (`Firmware.sidecar`).
 - A plugin from the index is a remote package and a git external component, both pinned to the commit the index names,
-  `refresh: never`. A plugin from a test folder (`tessera-plugins/<id>/` beside the ESPHome folder) is an `!include` and
-  a local external component, by a path relative to the ESPHome folder, so the app, Device Builder and a shared folder
-  build the same.
+  `refresh: never`. A plugin from a test folder (`tessera-plugins/<id>/` beside the ESPHome folder) is an `!include`
+  two levels up (`../../tessera-plugins/<id>/plugin.yaml`, the plugins file sitting in `tessera/`) and a local external
+  component by a path relative to the ESPHome folder (`../tessera-plugins/<id>/components`), so the app, Device Builder
+  and a shared folder build the same.
 - In the editor, adding and taking off are both set aside in the tray (`PluginTray.vue`, `setAside`,
   `setAsideRemoval`), with what comes along and what goes along (the add-on's plan), and Install sends each screen's
   changes in one request: one build per screen, whatever it gains and loses. Taking one off asks first when another

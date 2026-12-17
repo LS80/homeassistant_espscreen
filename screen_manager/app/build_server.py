@@ -47,6 +47,7 @@ import aiohttp
 
 import atomic
 import build_files
+import core
 
 LOG = logging.getLogger('screen_manager')
 
@@ -869,12 +870,15 @@ async def make_bundle(profile, root, env, log):
 
 
 def bundle_folder_plugins(data, root, stem, folder='tessera-plugins'):
-    """The bundle with the plugins a screen takes from a folder beside the ESPHome folder (docs/PLUGINS.md, `../<folder>/`)
-    copied into it, and the screen's plugins file pointing there. Returns `data` unchanged when it has none."""
-    sidecar = f'{stem}.plugins.yaml'
+    """The bundle with the plugins a screen takes from a folder beside the ESPHome folder (docs/PLUGINS.md,
+    `../../<folder>/` from the plugins file, which sits in the `tessera` subfolder) copied into it, and the screen's
+    plugins file pointing there. Returns `data` unchanged when it has none. A plugins file the move at startup left at
+    the top of the ESPHome folder (Firmware.sidecar) is found there, with its includes one level up."""
     with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as tar:
         members = {member.name: member for member in tar.getmembers()}
-        if sidecar not in members:
+        sidecar = next((name for name in (f'{core.SIDECAR_DIR}/{stem}.plugins.yaml', f'{stem}.plugins.yaml')
+                        if name in members), None)
+        if sidecar is None:
             return data
         text = tar.extractfile(members[sidecar]).read().decode()
         ids = sorted(set(re.findall(rf'\.\./{re.escape(folder)}/([A-Za-z0-9_-]+)', text)))
@@ -884,6 +888,9 @@ def bundle_folder_plugins(data, root, stem, folder='tessera-plugins'):
         with tarfile.open(fileobj=out, mode='w:gz') as new:
             for name, member in members.items():
                 if name == sidecar:
+                    # `../../<folder>/` (an include from the `tessera` subfolder) becomes `../<folder>/`, `../<folder>/`
+                    # (an include from the top, or the component path, read from the config folder) becomes `<folder>/`:
+                    # all of them right inside the bundle (docs/PLUGINS.md).
                     _add(new, name, text.replace(f'../{folder}/', f'{folder}/').encode())
                 elif name == 'manifest.json':
                     manifest = json.loads(tar.extractfile(member).read())

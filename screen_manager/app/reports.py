@@ -687,7 +687,9 @@ class Reports:
         texts = {}
         if profile:
             for suffix, name in (('', 'profile.yaml'), (m.firmware.OVERRIDE_SUFFIX, 'override.yaml'), (m.firmware.PLUGINS_SUFFIX, 'plugins.yaml')):
-                path = m.firmware.root / (stem + suffix if suffix else profile)
+                # The sidecars where the screen's YAML includes them (Firmware.sidecar): `tessera/` or, for one the move at
+                # startup left, the top of the ESPHome folder.
+                path = m.firmware.sidecar(stem, suffix)[0] if suffix else m.firmware.root / profile
                 try:
                     texts[name] = self._redact(path.read_text(), names)
                 except OSError:

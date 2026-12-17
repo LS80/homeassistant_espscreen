@@ -18,7 +18,7 @@ panel, a loose connection, unstable power, or random outliers.
 ```yaml
 packages:
   display: ...                                   # what Tessera put there
-  local_overrides: !include kitchen.local.yaml   # idem
+  local_overrides: !include tessera/kitchen.local.yaml   # idem
   calibration: !include calibration.yaml
 ```
 2. Check the data cable and the USB port with `python -m serial.tools.list_ports`.

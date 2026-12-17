@@ -431,8 +431,8 @@ live outside the shared package and stay the same.
 
 ### Hardware-specific YAML overrides
 
-Each screen also has a small local file beside its profile, for example
-`kitchen.local.yaml`. Open the screen and choose **More → Override YAML**. The editor is
+Each screen also has a small local file in the `tessera` folder beside its
+profile, for example `tessera/kitchen.local.yaml`. Open the screen and choose **More → Override YAML**. The editor is
 intended for hardware-specific changes such as a different display controller:
 
 ```yaml

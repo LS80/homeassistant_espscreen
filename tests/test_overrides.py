@@ -28,8 +28,8 @@ class OverrideTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = self.make_firmware(tmp)
             profile = f.profile('kitchen.yaml').read_text()
-            self.assertIn('local_overrides: !include kitchen.local.yaml', profile)
-            self.assertEqual((f.root / 'kitchen.local.yaml').read_text(), '{}\n')
+            self.assertIn('local_overrides: !include tessera/kitchen.local.yaml', profile)
+            self.assertEqual((f.root / 'tessera' / 'kitchen.local.yaml').read_text(), '{}\n')
             self.assertEqual(f.profiles(), [{'file': 'kitchen.yaml'}])
 
     def test_override_is_attached_without_reformatting_and_survives_reload(self):
@@ -54,13 +54,13 @@ class OverrideTests(unittest.TestCase):
             f = Firmware(root, Path(tmp) / 'data')
             f.save_override('existing.yaml', 'display:\n  - id: my_display\n    model: ST7789V\n')
             text = profile.read_text()
-            self.assertIn('  local_overrides: !include existing.local.yaml\n', text)
+            self.assertIn('  local_overrides: !include tessera/existing.local.yaml\n', text)
             self.assertIn('\napi:\n', text)
 
     def test_managed_sections_and_bad_yaml_are_rejected_without_writing(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = self.make_firmware(tmp)
-            path = f.root / 'kitchen.local.yaml'
+            path = f.root / 'tessera' / 'kitchen.local.yaml'
             before = path.read_text()
             for content in ('api:\n  encryption: {}\n', 'substitutions:\n  DEVICE_NAME: bad\n', 'display: [\n'):
                 with self.assertRaises(ValueError):
@@ -94,7 +94,7 @@ class OverrideTests(unittest.TestCase):
             f = self.make_firmware(tmp)
             secret = Path(tmp) / 'secret.txt'
             secret.write_text('wifi_password: hunter2\n')
-            link = f.root / 'kitchen.local.yaml'
+            link = f.root / 'tessera' / 'kitchen.local.yaml'
             link.unlink()
             link.symlink_to(secret)
             with self.assertRaises(ValueError):
@@ -113,13 +113,13 @@ class OverrideTests(unittest.TestCase):
             f = Firmware(root, Path(tmp) / 'data')
             f.save_override('tail.yaml', 'logger:\n  level: DEBUG\n')
             self.assertEqual(profile.read_text(),
-                             'esphome:\n  name: tail\npackages:\n  display: !include board.yaml\n  local_overrides: !include tail.local.yaml\n')
+                             'esphome:\n  name: tail\npackages:\n  display: !include board.yaml\n  local_overrides: !include tessera/tail.local.yaml\n')
 
     def test_a_deleted_override_is_written_again_empty(self):
-        # ESPHome Device Builder lists kitchen.local.yaml as a device; deleting it there broke every build (#219).
+        # ESPHome Device Builder listed kitchen.local.yaml as a device; deleting it there broke every build (#219).
         with tempfile.TemporaryDirectory() as tmp:
             f = self.make_firmware(tmp)
-            path = f.root / 'kitchen.local.yaml'
+            path = f.root / 'tessera' / 'kitchen.local.yaml'
             path.unlink()
             profile = f.profile('kitchen.yaml').read_text()
             self.assertEqual(f.follow_release(), [])
@@ -139,11 +139,12 @@ class OverrideTests(unittest.TestCase):
             f = Firmware(root, Path(tmp) / 'data')
             self.assertFalse(f.restore_override('plain.yaml'))
             self.assertFalse((root / 'plain.local.yaml').exists())
+            self.assertFalse((root / 'tessera' / 'plain.local.yaml').exists())
 
     def test_a_dangling_symlinked_override_is_left_alone(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = self.make_firmware(tmp)
-            link = f.root / 'kitchen.local.yaml'
+            link = f.root / 'tessera' / 'kitchen.local.yaml'
             link.unlink()
             link.symlink_to(Path(tmp) / 'gone.yaml')
             f.follow_release()
@@ -176,7 +177,7 @@ class OverrideRoutes(unittest.IsolatedAsyncioTestCase):
                 headers = {'X-Screen-CSRF': inventory['csrf']}
                 url = '/api/firmware/profiles/kitchen.yaml/override'
                 data = await (await client.get(url)).json()
-                self.assertEqual((data['override_file'], data['attached'], data['content']), ('kitchen.local.yaml', True, '{}\n'))
+                self.assertEqual((data['override_file'], data['attached'], data['content']), ('tessera/kitchen.local.yaml', True, '{}\n'))
                 self.assertEqual((await client.put(url, json={'content': 'logger: {}\n'})).status, 403, 'CSRF')
                 response = await client.put(url, json={'content': 'display:\n  - id: !extend my_display\n    model: ST7789V\n'}, headers=headers)
                 self.assertEqual(response.status, 200)

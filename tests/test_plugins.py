@@ -2386,18 +2386,19 @@ class Sidecar(unittest.TestCase):
         root = Path(self.tmp.name) / 'esphome'
         root.mkdir()
         (root / 'kitchen.yaml').write_text('esphome:\n  name: kitchen\npackages:\n  display:\n    url: x\n'
-                                           '  local_overrides: !include kitchen.local.yaml\napi:\n')
+                                           '  local_overrides: !include tessera/kitchen.local.yaml\napi:\n')
         self.firmware = Firmware(root, Path(self.tmp.name) / 'data')
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def test_written_then_attached_once_and_hidden(self):
-        content = '# Written by Tessera.\npackages:\n  plugin_bus: !include ../tessera-plugins/bus/plugin.yaml\n'
+        content = '# Written by Tessera.\npackages:\n  plugin_bus: !include ../../tessera-plugins/bus/plugin.yaml\n'
         self.firmware.save_plugins('kitchen.yaml', content)
         self.firmware.save_plugins('kitchen.yaml', content)
         text = (self.firmware.root / 'kitchen.yaml').read_text()
-        self.assertEqual(text.count('tessera_plugins: !include kitchen.plugins.yaml'), 1)
+        self.assertEqual(text.count('tessera_plugins: !include tessera/kitchen.plugins.yaml'), 1)
+        self.assertEqual((self.firmware.root / 'tessera' / 'kitchen.plugins.yaml').read_text(), content)
         self.assertLess(text.index('tessera_plugins'), text.index('api:'))
         self.assertEqual([p['file'] for p in self.firmware.profiles()], ['kitchen.yaml'])
         self.assertTrue(self.firmware.plugins_file('kitchen.yaml')['attached'])
@@ -2406,6 +2407,7 @@ class Sidecar(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.firmware.save_plugins('kitchen.yaml', 'wifi:\n  ssid: x\n')
         self.assertFalse((self.firmware.root / 'kitchen.plugins.yaml').exists())
+        self.assertFalse((self.firmware.root / 'tessera' / 'kitchen.plugins.yaml').exists())
 
 
 class Queue(unittest.IsolatedAsyncioTestCase):

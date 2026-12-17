@@ -401,11 +401,11 @@ export const nodeOf = (screen: Screen) => screen.id;
 // A screen built from its own YAML (in ESPHome Device Builder, with no profile in Tessera): the add-on cannot add a
 // plugin to it, so the page shows the lines to paste instead.
 export const ownYaml = (screen: Screen) => !screen.update?.profile;
-// Every screen's plugins live in one file only the add-on writes, <node>.plugins.yaml beside its YAML, attached once by
-// one line under `packages:`, the way Override YAML attaches <node>.local.yaml. A screen Tessera installed gets the line
-// from the add-on; a screen with its own YAML gets it pasted once. After that ESPHome Device Builder, another computer
-// sharing the config folder, or the add-on's own update builds the same plugins.
-export const fileOf = (screen: Screen) => `${screen.node || screen.id}.plugins.yaml`;
+// Every screen's plugins live in one file only the add-on writes, tessera/<node>.plugins.yaml in the ESPHome folder's
+// tessera subfolder, attached once by one line under `packages:`, the way Override YAML attaches tessera/<node>.local.yaml.
+// A screen Tessera installed gets the line from the add-on; a screen with its own YAML gets it pasted once. After that
+// ESPHome Device Builder, another computer sharing the config folder, or the add-on's own update builds the same plugins.
+export const fileOf = (screen: Screen) => `tessera/${screen.node || screen.id}.plugins.yaml`;
 export const attachLine = (screen: Screen) => `packages:\n  tessera_plugins: !include ${fileOf(screen)}`;
 
 // ---- What changed: the releases of a changelog between the version a screen runs and the one on offer ----

@@ -815,7 +815,7 @@ user data. Do still make normal Home Assistant backups and keep your
 device profiles; removing an app or wiping flash memory is not an update.
 
 **Your own YAML for one screen (app 0.2.61).** **Override YAML** in Tessera edits a small
-`<screen>.local.yaml` beside the screen's profile, for hardware-specific changes such as a slower
+`tessera/<screen>.local.yaml` in the ESPHome folder's `tessera` subfolder, for hardware-specific changes such as a slower
 display bus (a CYD's other display controller is a choice in **New screen** since app 0.2.129). It is loaded after the shared board package and stays in place when the app or
 the firmware package updates. The screen's name, Wi-Fi, API, OTA, packages, external components and
 captive portal stay managed and are refused there. **Save & check** runs ESPHome's full validation

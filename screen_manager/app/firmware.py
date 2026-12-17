@@ -1,6 +1,7 @@
 """Serialised ESPHome CLI jobs. YAML/secrets stay local; no shell or arbitrary commands."""
 import asyncio
 from collections import deque
+import contextlib
 from copy import deepcopy
 import glob
 import io
@@ -8,6 +9,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import posixpath
 import re
 import shutil
 import signal
@@ -21,7 +23,7 @@ import build_logs
 import build_memory
 import build_server
 import chip_revision
-from core import BOARD_KEYS, REF, REPO, SHAPES, channel, hotspot_name, inks_at_first, installation_yaml, old_hotspot_name, our_ref, ref
+from core import BOARD_KEYS, REF, REPO, SHAPES, SIDECAR_DIR, channel, hotspot_name, inks_at_first, installation_yaml, old_hotspot_name, our_ref, ref
 from i18n import t
 
 LOG = logging.getLogger('screen_manager')
@@ -244,10 +246,15 @@ class Firmware:
     # The bridge of a screen: the smallest firmware that takes the wide table (`bridge`), written beside the screen's
     # own YAML while its flash is widened and removed after. No screen has a dot in its name, so no profile is hidden.
     BRIDGE_SUFFIX = '.bridge.yaml'
-    # The plugins of a screen (docs/PLUGINS.md): one file only this app writes, beside its YAML and attached once under
-    # `packages:` as `tessera_plugins: !include <name>.plugins.yaml`, the way Override YAML is attached. ESPHome Device
-    # Builder, another computer that shares the folder, and this app's own updates all build the same plugins from it.
+    # The plugins of a screen (docs/PLUGINS.md): one file only this app writes, in the `tessera` subfolder beside the
+    # screen's YAML and attached once under `packages:` as `tessera_plugins: !include tessera/<name>.plugins.yaml`, the
+    # way Override YAML is attached. ESPHome Device Builder, another computer that shares the folder, and this app's own
+    # updates all build the same plugins from it.
     PLUGINS_SUFFIX = '.plugins.yaml'
+    # Both sidecars live in this subfolder of the ESPHome folder, not at its top: ESPHome Device Builder lists every YAML
+    # at the top of the config folder as a device of its own, and a screen's override and plugins files showed up there
+    # next to the screens. `sidecar` gives the path and the include prefix of one, so the two never diverge.
+    SIDECAR_DIR = SIDECAR_DIR
     PLUGINS_LIMIT = 16 * 1024
     # The compiler cache's limit (app 0.2.89+); past it ccache drops the oldest entries. Some seventeen full builds of
     # both boards took 0.6 GB on a Mac.
@@ -281,6 +288,98 @@ class Firmware:
         self.server = None
         self.served = {}
         self.fresh = set()   # profiles whose next build starts from an empty build folder, on the server too
+        self._migrate_sidecars()
+
+    def _migrate_sidecars(self):
+        """Sidecars moved from the top of the ESPHome folder into its `tessera` subfolder: ESPHome Device Builder lists
+        every YAML at the top of the config folder as a device of its own, so a screen's override and plugins files
+        showed up there next to the screens. Each old one moves in, with its own relative includes counted from its new
+        place, and every YAML at the top of the folder that includes it gets the folder in that include: the screen's
+        profile, or a YAML of the user's own whose name need not be the screen's. A name already taken in `tessera/`, a
+        symbolic link, or a YAML that names the file in a form this cannot rewrite leaves it where it is; `sidecar`
+        then keeps using it there, since its include still names it."""
+        try:
+            if not self.root.is_dir():
+                return
+            listed = sorted(self.root.glob('*.yaml'))
+        except OSError as error:
+            LOG.warning('Sidecars were not moved into %s/: %s', self.SIDECAR_DIR, error)
+            return
+        suffixes = (self.OVERRIDE_SUFFIX, self.PLUGINS_SUFFIX)
+        texts = {}
+        for path in listed:
+            if path.name == 'secrets.yaml' or path.name.endswith((*suffixes, self.BRIDGE_SUFFIX)):
+                continue
+            try:
+                if path.is_file() and not path.is_symlink():
+                    texts[path] = path.read_text()
+            except (OSError, UnicodeError):
+                continue
+        for suffix in suffixes:
+            for path in listed:
+                if path.name.endswith(suffix) and path.is_file() and not path.is_symlink():
+                    self._migrate_sidecar(path, texts)
+
+    def _migrate_sidecar(self, path, texts):
+        """One old sidecar into `tessera/` (_migrate_sidecars). The new file is written before any include names it and
+        the old one goes last, so a screen's YAML never includes a file that is not there; a failure on the way puts
+        back what was changed."""
+        name = path.name
+        target = self.root / self.SIDECAR_DIR / name
+        if target.exists() or target.is_symlink():
+            LOG.warning('Sidecar %s stays where it is: %s/%s already exists', name, self.SIDECAR_DIR, name)
+            return
+        mention = re.compile(rf'(?<![\w./-]){re.escape(name)}(?![\w.-])')
+        include = re.compile(rf'(!include\s+(?:\{{\s*file:\s*)?)(["\']?){re.escape(name)}\2(?![\w.-])')
+        changes = {}
+        for yaml_path, text in texts.items():
+            found = len(mention.findall(text))
+            if not found:
+                continue
+            new, rewritten = include.subn(lambda m: f'{m[1]}{m[2]}{self.SIDECAR_DIR}/{name}{m[2]}', text)
+            if rewritten != found:
+                LOG.warning('Sidecar %s stays where it is: %s names it in a form this cannot rewrite', name,
+                            yaml_path.name)
+                return
+            changes[yaml_path] = new
+        written, stuck = [], False
+        try:
+            body = path.read_text()
+            atomic.write_text(target, self._move_includes(body, '', self.SIDECAR_DIR), path.stat().st_mode & 0o777)
+            for yaml_path, new in changes.items():
+                self._atomic_write(yaml_path, new)
+                written.append(yaml_path)
+            path.unlink()
+        except (OSError, UnicodeError) as error:
+            for yaml_path in written:
+                try:
+                    self._atomic_write(yaml_path, texts[yaml_path])
+                except OSError as undo:
+                    stuck = True
+                    LOG.error('%s still includes %s/%s and could not be put back: %s', yaml_path.name,
+                              self.SIDECAR_DIR, name, undo)
+            if not stuck and path.exists():
+                with contextlib.suppress(OSError):
+                    target.unlink()
+            LOG.warning('Sidecar %s was not moved into %s/: %s', name, self.SIDECAR_DIR, error)
+            return
+        texts.update(changes)
+        LOG.info('Sidecar %s moved into %s/; includes updated in %s', name, self.SIDECAR_DIR,
+                 ', '.join(p.name for p in changes) or 'no YAML (none included it)')
+
+    # `!include path` and `!include {file: path, ...}` with a path relative to the including file. An absolute path or
+    # an address (github://, https://) is left alone. ESPHome reads an include relative to the file that has it, but an
+    # external component's or a font's local path relative to the config folder, so only includes move.
+    _INCLUDE_PATH = re.compile(r'''(!include(?:_dir_[a-z_]+)?\s+(?:\{\s*file:\s*)?)(["']?)(?![/~]|[A-Za-z][\w+.-]*://)([^\s"',{}]+)\2''')
+
+    @classmethod
+    def _move_includes(cls, text, before, after):
+        """`text` of a file that moves from the folder `before` to `after` (both relative to the ESPHome folder, '' its
+        top), with every relative include pointing at the same file as before."""
+        def moved(match):
+            target = posixpath.normpath(posixpath.join(before or '.', match[3]))
+            return f'{match[1]}{match[2]}{posixpath.relpath(target, after or ".")}{match[2]}'
+        return cls._INCLUDE_PATH.sub(moved, text)
 
     def profiles(self):
         # The folder's own time changes as a file comes or goes, so its listing is read again only then: the list of
@@ -430,10 +529,11 @@ class Firmware:
         """Write the device profile, its empty local override, and any missing wifi secrets."""
         content = installation_yaml(data)
         self.root.mkdir(parents=True,exist_ok=True)
+        (self.root / self.SIDECAR_DIR).mkdir(exist_ok=True)
         profile = self.root / (data['name']+'.yaml')
         if profile.exists() or profile.is_symlink():
             raise ValueError(t('addon.errors.firmware.name_exists'))
-        override = self.root / (data['name'] + self.OVERRIDE_SUFFIX)
+        override = self.root / self.SIDECAR_DIR / (data['name'] + self.OVERRIDE_SUFFIX)
         if override.exists() or override.is_symlink():
             raise ValueError(t('addon.errors.firmware.override_exists'))
         self.store_wifi(data)
@@ -829,12 +929,32 @@ packages:
             await asyncio.to_thread(shutil.rmtree, build, True)
         self._names.pop(path.name, None)
 
+    def sidecar(self, stem, suffix):
+        """(path, include) of one of a screen's sidecars: the file and the name its include line uses. One place for both,
+        so a path and an include never diverge. It is `tessera/<stem><suffix>`, unless the screen's YAML still includes
+        the file at the top of the ESPHome folder (one the move at startup left there, _migrate_sidecars): then that
+        one, so the app reads and writes the file the build reads."""
+        name = f'{stem}{suffix}'
+        profile = self.root / f'{stem}.yaml'
+        try:
+            text = profile.read_text() if profile.is_file() else ''
+        except (OSError, UnicodeError):
+            text = ''
+        if re.search(rf'!include\s+(?:\{{\s*file:\s*)?(["\']?){re.escape(name)}\1(?![\w.-])', text):
+            return self.root / name, name
+        return self.root / self.SIDECAR_DIR / name, f'{self.SIDECAR_DIR}/{name}'
+
     def _override_path(self, name):
+        profile, path, _ = self._override_sidecar(name)
+        return profile, path
+
+    def _override_sidecar(self, name):
+        """(profile, path, include) of the screen's Override YAML (sidecar)."""
         profile = self.profile(name)
-        path = self.root / (profile.stem + self.OVERRIDE_SUFFIX)
+        path, include = self.sidecar(profile.stem, self.OVERRIDE_SUFFIX)
         if path.is_symlink():
             raise ValueError(t('addon.errors.firmware.override_symlink'))
-        return profile, path
+        return profile, path, include
 
     def _atomic_write(self, path, text):
         atomic.write_text(path, text)
@@ -847,7 +967,8 @@ packages:
 
     def _ensure_override_include(self, profile):
         """Attach an existing profile to its sidecar without reformatting user YAML."""
-        return self._ensure_include(profile, 'local_overrides', profile.stem + self.OVERRIDE_SUFFIX)
+        _, include = self.sidecar(profile.stem, self.OVERRIDE_SUFFIX)
+        return self._ensure_include(profile, 'local_overrides', include)
 
     def _ensure_include(self, profile, key, filename):
         """`key: !include filename` at the end of the profile's top-level `packages:`, written once."""
@@ -914,11 +1035,11 @@ packages:
         its Override YAML, and a secrets.yaml with only the secrets the two name (normally the Wi-Fi), never the rest
         of Home Assistant's shared secrets file. Like the YAML itself, it holds the screen's keys and the Wi-Fi
         password, so it is handed out over ingress only, as the factory image is."""
-        profile, override = self._override_path(name)
+        profile, override, override_include = self._override_sidecar(name)
         text = profile.read_text()
         local = override.read_text() if override.exists() else '{}\n'
-        plugins = self.root / (profile.stem + self.PLUGINS_SUFFIX)
-        extra = [(plugins.name, plugins.read_text())] if plugins.is_file() and not plugins.is_symlink() else []
+        plugins, plugins_include = self.sidecar(profile.stem, self.PLUGINS_SUFFIX)
+        extra = [(plugins_include, plugins.read_text())] if plugins.is_file() and not plugins.is_symlink() else []
         wanted = sorted(set(re.findall(r'!secret\s+([A-Za-z0-9_]+)', text + '\n' + local)))
         secrets = {}
         path = self.root / 'secrets.yaml'
@@ -931,7 +1052,7 @@ packages:
                 secrets = {key: values[key] for key in wanted if key in values}
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as bundle:
-            for file, content in ((profile.name, text), (override.name, local), *extra,
+            for file, content in ((profile.name, text), (override_include, local), *extra,
                                   ('secrets.yaml', yaml.safe_dump(secrets, width=4096, allow_unicode=True) if secrets else '{}\n')):
                 entry = zipfile.ZipInfo(f'{profile.stem}/{file}', date_time=time.localtime()[:6])
                 entry.compress_type = zipfile.ZIP_DEFLATED
@@ -940,17 +1061,17 @@ packages:
         return buffer.getvalue(), f'{profile.stem}.zip'
 
     def override(self, name):
-        profile, path = self._override_path(name)
-        attached = bool(re.search(rf'(?m)^\s*local_overrides:\s*!include\s+{re.escape(path.name)}\s*$',
+        profile, path, include = self._override_sidecar(name)
+        attached = bool(re.search(rf'(?m)^\s*local_overrides:\s*!include\s+{re.escape(include)}\s*$',
                                   profile.read_text()))
         content = path.read_text() if path.exists() else '{}\n'
-        return {'file': profile.name, 'override_file': path.name, 'attached': attached,
+        return {'file': profile.name, 'override_file': include, 'attached': attached,
                 'exists': path.exists(), 'content': content}
 
     def restore_override(self, name):
         """Write an empty Override YAML when the screen's YAML includes one that isn't there. True when it wrote it."""
-        profile, path = self._override_path(name)
-        if path.exists() or not re.search(rf'(?m)^\s*local_overrides:\s*!include\s+{re.escape(path.name)}\s*$',
+        profile, path, include = self._override_sidecar(name)
+        if path.exists() or not re.search(rf'(?m)^\s*local_overrides:\s*!include\s+{re.escape(include)}\s*$',
                                           profile.read_text()):
             return False
         self._atomic_write(path, '{}\n')
@@ -973,23 +1094,26 @@ packages:
         return self.override(profile.name)
 
     def _plugins_path(self, name):
+        """(profile, path, include) of the screen's plugins file (sidecar)."""
         profile = self.profile(name)
-        path = self.root / (profile.stem + self.PLUGINS_SUFFIX)
+        path, include = self.sidecar(profile.stem, self.PLUGINS_SUFFIX)
         if path.is_symlink():
             raise ValueError(t('addon.errors.firmware.override_symlink'))
-        return profile, path
+        return profile, path, include
 
     def plugins_file(self, name):
         """The plugins file of a screen and whether its YAML attaches it (docs/PLUGINS.md)."""
-        profile, path = self._plugins_path(name)
-        attached = bool(re.search(rf'(?m)^\s*tessera_plugins:\s*!include\s+{re.escape(path.name)}\s*$',
+        profile, path, include = self._plugins_path(name)
+        attached = bool(re.search(rf'(?m)^\s*tessera_plugins:\s*!include\s+{re.escape(include)}\s*$',
                                   profile.read_text()))
-        return {'file': profile.name, 'plugins_file': path.name, 'attached': attached, 'exists': path.exists(),
+        return {'file': profile.name, 'plugins_file': include, 'attached': attached, 'exists': path.exists(),
                 'content': path.read_text() if path.exists() else ''}
 
     def save_plugins(self, name, content):
-        """Write the screen's plugins file (plugins.sidecar), then attach it: never an include of a missing file."""
-        profile, path = self._plugins_path(name)
+        """Write the screen's plugins file (plugins.sidecar), then attach it: never an include of a missing file. The
+        text is written for `tessera/`; a screen that still includes its plugins file at the top of the ESPHome folder
+        (sidecar) gets the includes counted from there."""
+        profile, path, include = self._plugins_path(name)
         if not isinstance(content, str) or len(content.encode()) > self.PLUGINS_LIMIT:
             raise ValueError(t('addon.errors.plugins.file'))
         try:
@@ -998,8 +1122,10 @@ packages:
             raise ValueError(t('addon.errors.plugins.file')) from error
         if not isinstance(parsed, dict) or set(parsed) - {'packages', 'external_components', 'font'}:
             raise ValueError(t('addon.errors.plugins.file'))
+        if path.parent == self.root:
+            content = self._move_includes(content, self.SIDECAR_DIR, '')
         self._atomic_write(path, content)
-        self._ensure_include(profile, 'tessera_plugins', path.name)
+        self._ensure_include(profile, 'tessera_plugins', include)
         return self.plugins_file(profile.name)
 
     def install(self, data, prepared=None):
@@ -1044,14 +1170,13 @@ packages:
         elif self.builds.on_the_way(file=name):
             raise ValueError(t('addon.errors.firmware.busy_wait'))
         profile = self.profile(name)
-        override = self.root / (profile.stem + self.OVERRIDE_SUFFIX)
-        plugins = self.root / (profile.stem + self.PLUGINS_SUFFIX)
+        sidecars = (self.sidecar(profile.stem, self.OVERRIDE_SUFFIX), self.sidecar(profile.stem, self.PLUGINS_SUFFIX))
         removed = [profile.name]
         profile.unlink()
-        for sidecar in (override, plugins):
+        for sidecar, include in sidecars:
             if sidecar.is_file() and not sidecar.is_symlink():
                 sidecar.unlink()
-                removed.append(sidecar.name)
+                removed.append(include)
         # The build folder is this app's own (/data/build/<profile>, build_env), so nothing in the ESPHome
         # folder depends on it; a big one is removed off the loop, which keeps the screens going.
         build = self.data / 'build' / profile.stem
@@ -1208,7 +1333,7 @@ packages:
             node=yaml.compose(secret_file.read_text())
             if isinstance(node,yaml.MappingNode):
                 for _,v in node.value:collect(v)
-        override_file = self.root / (profile.stem + self.OVERRIDE_SUFFIX)
+        override_file, _ = self.sidecar(profile.stem, self.OVERRIDE_SUFFIX)
         if override_file.exists() and not override_file.is_symlink():
             collect(yaml.compose(override_file.read_text()))
         if action not in ('widen', 'upload'):

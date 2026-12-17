@@ -158,7 +158,7 @@ The editor says which is which: a chosen icon that is not on the glass yet waits
 button that does it. A screen shows a chosen icon that it does not have yet as its automatic icon, so nothing is ever
 blank. Save, the tile and the layout do not depend on a build.
 
-The icons travel in the screen's plugins file, `<name>.plugins.yaml` (docs/PLUGINS.md), the file this app already writes
+The icons travel in the screen's plugins file, `tessera/<name>.plugins.yaml` (docs/PLUGINS.md), the file this app already writes
 and attaches. It gets a `font:` part that extends the fonts carrying the whole fixed set, the big one as well, since a board that takes icons of its own has
 the whole set in it:
 

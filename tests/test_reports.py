@@ -365,6 +365,10 @@ class TheRoute(unittest.IsolatedAsyncioTestCase):
             esphome.mkdir()
             (esphome / 'office-1.yaml').write_text('esphome:\n  name: office-1\n  friendly_name: Office 1\napi:\n  encryption:\n    key: "c2VjcmV0a2V5"\n'
                                                    'wifi:\n  ssid: MyHome\n  password: hunter2\npackages:\n  screen: github://x/packages/guition.yaml@dev\n')
+            # The screen's override and plugins files, in the tessera folder (Firmware.sidecar).
+            (esphome / 'tessera').mkdir()
+            (esphome / 'tessera' / 'office-1.local.yaml').write_text('logger:\n  level: DEBUG\n')
+            (esphome / 'tessera' / 'office-1.plugins.yaml').write_text('{}\n')
             (data / 'screens.json').write_text(json.dumps({'version': 1, 'screens': {'text.screen': {'title': 'Office', 'tiles': []}}}))
             import os
             os.environ['ESPHOME_CONFIG'] = str(esphome)
@@ -427,6 +431,8 @@ class TheRoute(unittest.IsolatedAsyncioTestCase):
                     self.assertIn('screen.log', names)
                     self.assertIn('home-assistant.log', names)
                     self.assertIn('addon.log', names)
+                    self.assertIn('override.yaml', names)
+                    self.assertIn('plugins.yaml', names)
                     self.assertEqual(view['summary']['board'], 'guition')
                     self.assertEqual(view['summary']['crash']['reason'], 'Fault - LoadProhibited (cause 28)')
                     self.assertIn('no_elf', view['warnings'])

@@ -545,6 +545,26 @@ class BundleTest(unittest.TestCase):
             plain = tarball({'manifest.json': b'{}', 'k.yaml': b''})
             self.assertEqual(build_server.bundle_folder_plugins(plain, root, 'k'), plain)
 
+    def test_a_plugins_file_in_the_tessera_folder_reaches_the_plugins_inside_the_bundle(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'esphome'
+            plugin = Path(folder) / 'tessera-plugins' / 'clock'
+            (plugin / 'components' / 'clock').mkdir(parents=True)
+            root.mkdir()
+            (plugin / 'plugin.yaml').write_text('logger: {}')
+            (plugin / 'components' / 'clock' / '__init__.py').write_text('# a component')
+            # Includes count from tessera/, two levels up; the component path from the config folder, one level up.
+            sidecar = ('packages:\n  plugin_clock: !include ../../tessera-plugins/clock/plugin.yaml\nexternal_components:\n'
+                       '  - source: {type: local, path: ../tessera-plugins/clock/components}\n')
+            bundle = tarball({'manifest.json': json.dumps({'manifest_version': 1, 'files': ['k.yaml']}).encode(),
+                              'k.yaml': b'esphome: {}', 'tessera/k.plugins.yaml': sidecar.encode()})
+            with tarfile.open(fileobj=io.BytesIO(build_server.bundle_folder_plugins(bundle, root, 'k'))) as tar:
+                names = tar.getnames()
+                text = tar.extractfile('tessera/k.plugins.yaml').read().decode()
+            self.assertIn('tessera-plugins/clock/plugin.yaml', names)
+            self.assertIn('!include ../tessera-plugins/clock/plugin.yaml', text)
+            self.assertIn('path: tessera-plugins/clock/components', text)
+
     def test_only_plain_files_inside_the_folder_are_staged(self):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / 'server'

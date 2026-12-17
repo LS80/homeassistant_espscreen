@@ -1807,7 +1807,7 @@ class Plugins:
                 if item['kind'] != 'secret' and values.get(item['id'], '') not in ('', None)}
 
     def sidecar(self, inbox, records=None, screen=None):
-        """The text of `<name>.plugins.yaml` for this screen's records (or the ones it is about to have). A plugin whose
+        """The text of `tessera/<name>.plugins.yaml` for this screen's records (or the ones it is about to have). A plugin whose
         first build failed is left out, so the screen's next build (an update of the core) does not fail on it."""
         packages, components = [], []
         records = [r for r in (self.store.of(inbox) if records is None else records) if r.get('state') != 'failed']
@@ -1826,14 +1826,17 @@ class Plugins:
                      if p['id'] in (record.get('parts') or []) and set(p['features']) <= have]
             name = f'plugin_{entry.id}'
             if record.get('source') == 'folder':
-                # Relative to the ESPHome folder, so the app, Device Builder and a shared folder find the same files.
-                base = f'../{FOLDER}/{entry.id}'
+                # The plugins file sits in the `tessera` subfolder, so its includes count two levels up to the folder
+                # beside the ESPHome folder; the external component path is read from the ESPHome folder itself (ESPHome
+                # resolves it against its config dir) and keeps its one level up, so the app, Device Builder and a
+                # shared folder find the same files.
+                base = f'../../{FOLDER}/{entry.id}'
                 include = f'!include {base}/plugin.yaml' if not variables else \
                     '!include {file: %s/plugin.yaml, vars: %s}' % (base, json.dumps(variables))
                 packages.append(f'  {name}: {include}')
                 for part in parts:
                     packages.append(f'  {name}_{Path(part).stem}: !include {base}/{part}')
-                components.append(f'  - source: {{type: local, path: {base}/components}}')
+                components.append(f'  - source: {{type: local, path: ../{FOLDER}/{entry.id}/components}}')
                 continue
             folder = '' if entry.path in ('', '.') else entry.path.rstrip('/') + '/'
             # Every source but a folder is pinned to one commit: what is built is what the editor showed.
@@ -1855,7 +1858,7 @@ class Plugins:
         return '\n'.join(lines) + '\n'
 
     def attach_line(self, profile_name):
-        return f'packages:\n  tessera_plugins: !include {Path(profile_name).stem}.plugins.yaml'
+        return f'packages:\n  tessera_plugins: !include {core.SIDECAR_DIR}/{Path(profile_name).stem}.plugins.yaml'
 
     # ---- Adding and removing ----
 
@@ -2309,7 +2312,7 @@ class Plugins:
         self._know_tiles()
         if not profile:
             # A screen built from its own YAML: the app cannot build it, so the page shows the file and the line.
-            return {'own_yaml': True, 'file': f'{screen.get("node") or "screen"}.plugins.yaml', 'content': text,
+            return {'own_yaml': True, 'file': f'{core.SIDECAR_DIR}/{screen.get("node") or "screen"}.plugins.yaml', 'content': text,
                     'line': self.attach_line(f'{screen.get("node") or "screen"}.yaml')}
         # A plugin whose parts changed builds from an empty build folder (BuildQueue, Build.fresh).
         before = {r['id']: r for r in had_records}
@@ -2514,7 +2517,7 @@ class Plugins:
             raise ValueError(t('addon.errors.not_paired'))
         profile, _ = self.manager.updates.resolve(screen)
         name = profile or f'{screen.get("node") or "screen"}.yaml'
-        return {'file': f'{Path(name).stem}.plugins.yaml', 'content': self.sidecar(screen['id']),
+        return {'file': f'{core.SIDECAR_DIR}/{Path(name).stem}.plugins.yaml', 'content': self.sidecar(screen['id']),
                 'line': self.attach_line(name), 'own_yaml': not profile}
 
     def forget_screen(self, inbox):

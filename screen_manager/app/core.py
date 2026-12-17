@@ -3398,6 +3398,12 @@ def old_hotspot_name(device):
     """The hotspot name this app wrote from app 0.4.32 to 0.4.62: the device name, cut to leave room for " Setup"."""
     return device[:26] + ' Setup'
 
+# The subfolder of the ESPHome folder that holds a screen's sidecars: its Override YAML (`<name>.local.yaml`) and its
+# plugins file (`<name>.plugins.yaml`), each attached from the screen's own YAML with one `!include` line. A subfolder,
+# not the top of the folder: ESPHome Device Builder lists every YAML at the top of the config folder as a device of its
+# own, and the sidecars showed up there next to the screens.
+SIDECAR_DIR = 'tessera'
+
 def installation_yaml(data):
     board, name, friendly = data.get('board'), data.get('name'), data.get('friendly_name')
     if board not in BOARD_KEYS or not isinstance(name, str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,29}', name):
@@ -3494,7 +3500,7 @@ packages:
     ref: {ref()}
     files: [packages/{board}.yaml]
     refresh: 0s
-  local_overrides: !include {name}.local.yaml
+  local_overrides: !include {SIDECAR_DIR}/{name}.local.yaml
 
 api:
   encryption:

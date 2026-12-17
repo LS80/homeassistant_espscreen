@@ -93,6 +93,7 @@ class RemoveScreenTests(unittest.IsolatedAsyncioTestCase):
             # Out of the ESPHome folder: the profile, its sidecar and what it built.
             self.assertEqual(manager.firmware.profiles(), [])
             self.assertFalse((manager.firmware.root / 'office-1.local.yaml').exists())
+            self.assertFalse((manager.firmware.root / 'tessera' / 'office-1.local.yaml').exists())
             self.assertFalse(build.exists())
             # Out of this app: the layout and the update history, on disk as well.
             self.assertEqual(manager.layouts, {})
